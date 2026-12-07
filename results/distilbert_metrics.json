@@ -1,0 +1,11 @@
+{
+ "model": "DistilBERT fine-tun\u00e9",
+ "precision@1": 0.6596583442838371,
+ "micro_f1": 0.5227670753064798,
+ "macro_f1": 0.48405864630518436,
+ "samples_f1": 0.471392418138622,
+ "micro_precision": 0.5063613231552163,
+ "micro_recall": 0.5402714932126697,
+ "threshold": 0.28,
+ "best_epoch": 9
+}

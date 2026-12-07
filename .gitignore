@@ -1,0 +1,7 @@
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+.env
+
+# Modèles entraînés : régénérés par les notebooks 02 et 03 (le DistilBERT fait 255 Mo, trop lourd pour GitHub)
+models/

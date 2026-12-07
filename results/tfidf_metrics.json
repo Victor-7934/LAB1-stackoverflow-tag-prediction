@@ -1,0 +1,10 @@
+{
+ "model": "TF-IDF + LogReg (mots+car, C=10, balanced)",
+ "precision@1": 0.6465177398160316,
+ "micro_f1": 0.5265546981389015,
+ "macro_f1": 0.5151773731703883,
+ "samples_f1": 0.4661915091416176,
+ "micro_precision": 0.5282331511839709,
+ "micro_recall": 0.5248868778280543,
+ "threshold": 0.6500000000000001
+}
