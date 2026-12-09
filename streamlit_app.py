@@ -1,0 +1,127 @@
+"""Interface web : prédire les tags d'une question Stack Overflow, ou d'un fichier de questions.
+
+L'interface ne charge aucun modèle : elle appelle l'API FastAPI (variable d'environnement API_URL).
+Lancer :  uvicorn app.api:app        puis, dans un autre terminal :  streamlit run streamlit_app.py
+"""
+import io
+
+import altair as alt
+import pandas as pd
+import streamlit as st
+
+from app.client import ApiClient, ApiError
+
+BLUE, BLUE_LIGHT = "#2a78d6", "#9ec5f4"   # palette des notebooks (text_utils) : tag retenu / non retenu
+LABELS = {"tfidf": "TF-IDF + régression logistique", "distilbert": "DistilBERT fine-tuné"}
+EXAMPLES = [
+    "Segmentation fault when using malloc in a loop",
+    "How to bind a ListBox to an ObservableCollection in XAML?",
+    "Rails migration fails with undefined method",
+    "How do I parse JSON in Python?",
+]
+
+st.set_page_config(page_title="Tags Stack Overflow", page_icon="🏷️", layout="wide")
+
+
+@st.cache_resource
+def get_client() -> ApiClient:
+    return ApiClient()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def get_models() -> list[dict]:
+    return get_client().models()
+
+
+def score_chart(pred: dict, threshold: float) -> alt.LayerChart:
+    """Barres horizontales des top-k probabilités, ligne pointillée au seuil de décision du modèle."""
+    df = pd.DataFrame(pred["top"])
+    df["retenu"] = df.tag.isin(pred["tags"])
+    df["label"] = [f"✓ {t}" if r else t for t, r in zip(df.tag, df.retenu)]
+    y = alt.Y("label:N", sort=None, title=None, axis=alt.Axis(ticks=False, domain=False, labelFontSize=13))
+    x = alt.X("score:Q", title="probabilité", scale=alt.Scale(domain=[0, 1.12]),
+              axis=alt.Axis(values=[0, 0.25, 0.5, 0.75, 1], format=".0%"))
+    tooltip = [alt.Tooltip("tag:N"), alt.Tooltip("score:Q", format=".3f"), alt.Tooltip("retenu:N", title="retenu")]
+    bars = alt.Chart(df).mark_bar(cornerRadiusEnd=4, size=18).encode(
+        y=y, x=x, tooltip=tooltip,
+        color=alt.condition("datum.retenu", alt.value(BLUE), alt.value(BLUE_LIGHT)))
+    values = alt.Chart(df).mark_text(align="left", dx=5, fontSize=12).encode(
+        y=y, x=x, text=alt.Text("score:Q", format=".2f"))
+    seuil = pd.DataFrame({"score": [threshold], "texte": [f"seuil {threshold:.2f}"]})
+    rule = alt.Chart(seuil).mark_rule(strokeDash=[4, 3], strokeWidth=1.5, opacity=0.7).encode(
+        x="score:Q", tooltip=[alt.Tooltip("score:Q", title="seuil de décision", format=".2f")])
+    rule_label = alt.Chart(seuil).mark_text(align="left", dx=4, dy=-6, fontSize=11, opacity=0.8).encode(
+        x="score:Q", y=alt.value(0), text="texte:N")
+    return (bars + values + rule + rule_label).properties(height=34 * len(df) + 20)
+
+
+def show_prediction(pred: dict, model: dict):
+    st.markdown(f"#### {LABELS.get(model['name'], model['name'])}")
+    st.markdown("**Tags prédits :** " + "  ".join(f"`{t}`" for t in pred["tags"]))
+    st.altair_chart(score_chart(pred, model["threshold"]), width="stretch")
+    with st.expander("Voir les valeurs"):
+        st.dataframe(pd.DataFrame(pred["top"]).assign(retenu=lambda d: d.tag.isin(pred["tags"])),
+                     hide_index=True, width="stretch")
+
+
+# ---------------------------------------------------------------------------------- page
+st.title("🏷️ Prédiction de tags Stack Overflow")
+st.caption("À partir du titre d'une question, le modèle propose ses tags parmi les 50 plus fréquents de Stack Overflow.")
+
+try:
+    models = get_models()
+except ApiError as e:
+    st.error(str(e))
+    st.stop()
+by_name = {m["name"]: m for m in models}
+default = next(m["name"] for m in models if m["default"])
+
+with st.sidebar:
+    st.header("Réglages")
+    choices = list(by_name) + (["compare"] if len(by_name) > 1 else [])
+    choice = st.radio("Modèle", choices, index=choices.index(default),
+                      format_func=lambda n: "Comparer les deux" if n == "compare" else LABELS.get(n, n))
+    top_k = st.slider("Nombre de tags affichés", 1, 10, 5)
+    st.divider()
+    st.caption(f"API : {get_client().base_url}  ✅")
+    st.caption("✓ = tag retenu par le modèle (probabilité ≥ son seuil ; le plus probable est toujours retenu).")
+
+selected = list(by_name) if choice == "compare" else [choice]
+tab_one, tab_file = st.tabs(["Une question", "Un fichier de questions"])
+
+with tab_one:
+    with st.form("one"):
+        title = st.text_input("Titre de la question", placeholder=EXAMPLES[0], max_chars=300)
+        example = st.selectbox("…ou un exemple", [""] + EXAMPLES, format_func=lambda s: s or "—")
+        submitted = st.form_submit_button("Prédire les tags", type="primary")
+    question = (title or example).strip()
+    if submitted and not question:
+        st.warning("Écris un titre ou choisis un exemple.")
+    elif submitted:
+        try:
+            preds = {m: get_client().predict(question, m, top_k) for m in selected}
+        except ApiError as e:
+            st.error(str(e))
+        else:
+            st.markdown(f"> {question}")
+            for col, m in zip(st.columns(len(selected)), selected):
+                with col:
+                    show_prediction(preds[m], by_name[m])
+
+with tab_file:
+    st.markdown("Un **CSV** avec une colonne `title` (les autres colonnes sont conservées), "
+                "ou un **.txt** avec un titre par ligne. 5 000 questions maximum.")
+    upload = st.file_uploader("Fichier", type=["csv", "txt"])
+    batch_model = st.selectbox("Modèle", list(by_name), index=list(by_name).index(default),
+                               format_func=lambda n: LABELS.get(n, n), key="batch_model")
+    if upload is not None and st.button("Prédire les tags du fichier", type="primary"):
+        try:
+            with st.spinner("Prédiction en cours…"):
+                result = get_client().predict_batch_csv(upload.name, upload.getvalue(), batch_model, top_k)
+        except ApiError as e:
+            st.error(str(e))
+        else:
+            df = pd.read_csv(io.BytesIO(result), dtype=str, keep_default_na=False)
+            st.success(f"{len(df)} questions traitées avec {LABELS.get(batch_model, batch_model)}.")
+            st.dataframe(df, hide_index=True, width="stretch")
+            st.download_button("Télécharger le CSV", result, file_name="predictions.csv", mime="text/csv")

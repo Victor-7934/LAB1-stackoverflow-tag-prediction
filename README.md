@@ -16,6 +16,8 @@ TP1 « From PoC to Prod » : à partir du **titre** d'une question Stack Overflo
 | `results/` | Métriques sur le jeu de test et scores du modèle TF-IDF |
 | `app/predictor.py` | Chargement des modèles exportés et prédiction (même interface pour TF-IDF et DistilBERT) |
 | `app/api.py` | API FastAPI : prédiction pour une question ou un fichier entier |
+| `app/client.py` | Client HTTP de l'API (utilisé par l'interface) |
+| `streamlit_app.py` | Interface web Streamlit |
 | `tests/` | Tests de l'API (dont : l'API redonne les métriques des notebooks sur le jeu de test) |
 
 Les modèles entraînés (`models/`) ne sont pas versionnés : le DistilBERT fait 255 Mo. Ils sont recréés en exécutant les notebooks 02 et 03.
@@ -68,7 +70,19 @@ curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" \
 curl -X POST "http://127.0.0.1:8000/predict/batch?format=csv" -F "file=@questions.csv" -F "model=distilbert"
 ```
 
-Tests : `pip install -r requirements-dev.txt` puis `python -m pytest`.
+## Interface web (Streamlit)
+
+L'interface n'embarque aucun modèle : elle appelle l'API, qui doit donc tourner. Dans un second terminal :
+
+```bash
+streamlit run streamlit_app.py
+```
+
+Puis http://localhost:8501. Onglet *Une question* : tags prédits et probabilités des `top_k` tags (barre foncée et ✓ = tag retenu, pointillés = seuil du modèle), avec un mode *Comparer les deux* modèles. Onglet *Un fichier de questions* : envoi d'un CSV / .txt, tableau des résultats et téléchargement du CSV. L'URL de l'API se change avec la variable d'environnement `API_URL` (par défaut `http://127.0.0.1:8000`).
+
+## Tests
+
+`python -m pytest` : API (dont la reproduction des métriques des notebooks) et interface Streamlit (lancée contre une vraie API).
 
 ## Notes
 
