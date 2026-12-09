@@ -14,6 +14,9 @@ TP1 « From PoC to Prod » : à partir du **titre** d'une question Stack Overflo
 | `data/posts.csv` | Données préparées par le notebook 01 (un post par ligne, tags cibles, split) |
 | `data/top_tags.json` | Liste ordonnée des 50 tags cibles et leurs identifiants |
 | `results/` | Métriques sur le jeu de test et scores du modèle TF-IDF |
+| `app/predictor.py` | Chargement des modèles exportés et prédiction (même interface pour TF-IDF et DistilBERT) |
+| `app/api.py` | API FastAPI : prédiction pour une question ou un fichier entier |
+| `tests/` | Tests de l'API (dont : l'API redonne les métriques des notebooks sur le jeu de test) |
 
 Les modèles entraînés (`models/`) ne sont pas versionnés : le DistilBERT fait 255 Mo. Ils sont recréés en exécutant les notebooks 02 et 03.
 
@@ -28,12 +31,45 @@ Les deux modèles sont à égalité aux erreurs statistiques près. Le TF-IDF es
 
 ## Lancer le projet
 
-```bash
-pip install -r requirements.txt
+```powershell
+python -m venv .venv
+.venv\Scripts\activate          # Linux / macOS : source .venv/bin/activate
+pip install -r requirements-dev.txt
 ```
+
+Toutes les commandes ci-dessous supposent le `.venv` activé. `scikit-learn` est figé en 1.8 : c'est la version qui a sauvegardé le modèle TF-IDF, une autre version peut donner des prédictions différentes.
 
 Puis exécuter les notebooks dans l'ordre : 01, 02, 03.
 
 Le notebook 03 (DistilBERT) peut tourner sur **Google Colab** avec un GPU : *Fichier > Importer un notebook*, puis *Exécution > Modifier le type d'exécution > GPU T4*, puis *Tout exécuter*. Il clone ce dépôt et écrit checkpoints, modèle exporté et métriques dans `MyDrive/stackoverflow-tags/`. Si la session est coupée, relancer les cellules reprend l'entraînement depuis le checkpoint de reprise (`last.pt`). Récupérer ensuite `models/distilbert_tags/` dans le dossier local `models/`.
+
+## API
+
+Nécessite les modèles exportés dans `models/` (`tfidf_logreg.joblib` et/ou `distilbert_tags/`). Depuis la racine du projet :
+
+```bash
+uvicorn app.api:app --reload
+```
+
+Documentation interactive : http://127.0.0.1:8000/docs
+
+| Route | Rôle |
+|---|---|
+| `GET /health` | État du serveur et modèles chargés |
+| `GET /models` | Pour chaque modèle : description, seuil, liste des 50 tags, modèle par défaut |
+| `POST /predict` | Une question : `{"title": "...", "model": "tfidf" \| "distilbert", "top_k": 3}` |
+| `POST /predict/batch` | Un fichier (champ `file`) : CSV avec une colonne `title` (séparateur `,` `;` ou tabulation, autres colonnes conservées) ou `.txt` avec un titre par ligne. Champs `model` et `top_k` optionnels. `?format=csv` renvoie un CSV avec les colonnes `predicted_tags` et `top_tags` |
+
+`model` vaut `tfidf` par défaut (le modèle retenu). Chaque prédiction renvoie `tags` (score ≥ seuil du modèle, au moins le plus probable) et `top` (les `top_k` tags les plus probables avec leur score). Limites : titre de 300 caractères, fichier de 5 Mo et 5 000 lignes.
+
+```bash
+curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" \
+     -d '{"title": "Segmentation fault when using malloc in a loop"}'
+curl -X POST "http://127.0.0.1:8000/predict/batch?format=csv" -F "file=@questions.csv" -F "model=distilbert"
+```
+
+Tests : `pip install -r requirements-dev.txt` puis `python -m pytest`.
+
+## Notes
 
 Sous Windows avec un environnement conda non activé, la première cellule du notebook 02 ajoute `Library\bin` au `PATH`, sans quoi scikit-learn / scipy (MKL) peuvent faire planter le kernel.

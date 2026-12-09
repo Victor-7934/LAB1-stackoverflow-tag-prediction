@@ -1,0 +1,134 @@
+"""Tests de l'API avec les vrais modèles exportés (models/). Lancer : python -m pytest"""
+import csv
+import io
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+from sklearn.preprocessing import MultiLabelBinarizer
+
+from app.api import app
+from text_utils import multilabel_report
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:   # déclenche le chargement des modèles (lifespan)
+        yield c
+
+
+@pytest.fixture(scope="module")
+def models(client):
+    return client.get("/health").json()["models"]
+
+
+@pytest.fixture(scope="module")
+def test_set():
+    posts = pd.read_csv("data/posts.csv", keep_default_na=False)
+    return posts[posts.split == "test"].reset_index(drop=True)
+
+
+def test_health_lists_loaded_models(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert "tfidf" in r.json()["models"]
+
+
+def test_models_describe_tags_and_default(client):
+    infos = client.get("/models").json()
+    assert sum(m["default"] for m in infos) == 1
+    assert all(len(m["tags"]) == 50 and 0 < m["threshold"] < 1 for m in infos)
+
+
+@pytest.mark.parametrize("model", ["tfidf", "distilbert"])
+@pytest.mark.parametrize("title, expected", [
+    ("Segmentation fault when using malloc in a loop", "c"),
+    ("Rails migration fails with undefined method", "ruby-on-rails"),
+])
+def test_predict_single_question(client, models, model, title, expected):
+    if model not in models:
+        pytest.skip(f"modèle {model} absent")
+    r = client.post("/predict", json={"title": title, "model": model, "top_k": 5})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["model"] == model and body["title"] == title
+    assert expected in body["tags"]
+    assert len(body["top"]) == 5
+    scores = [t["score"] for t in body["top"]]
+    assert scores == sorted(scores, reverse=True)
+    assert body["tags"][0] == body["top"][0]["tag"]   # le plus probable est toujours retenu
+
+
+def test_predict_uses_default_model(client):
+    assert client.post("/predict", json={"title": "How to center a div?"}).json()["model"] == "tfidf"
+
+
+@pytest.mark.parametrize("payload", [
+    {"title": ""}, {"title": "   "}, {"title": "x" * 301}, {"title": "ok", "model": "gpt"}, {"title": "ok", "top_k": 0},
+])
+def test_predict_rejects_invalid_input(client, payload):
+    assert client.post("/predict", json=payload).status_code == 422
+
+
+def test_batch_csv_returns_json_aligned_with_rows(client):
+    content = "id;title\n1;How to center a div?\n2;\n3;LINQ group by in C#\n"
+    r = client.post("/predict/batch", files={"file": ("q.csv", content)}, data={"top_k": "2"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["count"] == 3
+    assert body["predictions"][1] == {"title": "", "tags": [], "top": []}
+    assert "c#" in body["predictions"][2]["tags"]
+    assert all(len(p["top"]) == 2 for p in body["predictions"] if p["title"])
+
+
+def test_batch_csv_output_keeps_input_columns(client):
+    content = "id,Title\n7,Segmentation fault when using malloc in a loop\n8,How to center a div?\n"
+    r = client.post("/predict/batch", files={"file": ("q.csv", content)}, params={"format": "csv"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    rows = list(csv.DictReader(io.StringIO(r.text)))
+    assert [row["id"] for row in rows] == ["7", "8"]
+    assert "c" in rows[0]["predicted_tags"].split("|")
+    assert rows[0]["top_tags"].count(":") == 3
+
+
+def test_batch_txt_one_title_per_line(client):
+    r = client.post("/predict/batch", files={"file": ("q.txt", "How to center a div?\n\nLINQ group by in C#\n")})
+    assert r.status_code == 200 and r.json()["count"] == 2
+
+
+@pytest.mark.parametrize("name, content, status", [
+    ("q.csv", "id,question\n1,hello\n", 422),   # pas de colonne title
+    ("q.csv", "title\n", 422),                  # aucun titre
+    ("q.txt", "a\n" * 5001, 413),               # trop de lignes
+])
+def test_batch_rejects_bad_files(client, name, content, status):
+    assert client.post("/predict/batch", files={"file": (name, content)}).status_code == status
+
+
+@pytest.mark.parametrize("model", ["tfidf", "distilbert"])
+def test_api_reproduces_test_set_metrics(client, models, test_set, model):
+    """Sur le jeu de test, l'API doit redonner les métriques calculées dans les notebooks."""
+    if model not in models:
+        pytest.skip(f"modèle {model} absent")
+    buf = io.StringIO()
+    test_set[["title"]].to_csv(buf, index=False)
+    r = client.post("/predict/batch", files={"file": ("test.csv", buf.getvalue())},
+                    data={"model": model, "top_k": "1"})
+    preds = r.json()["predictions"]
+
+    tags = next(m for m in client.get("/models").json() if m["name"] == model)["tags"]
+    y = MultiLabelBinarizer(classes=tags).fit_transform(
+        test_set.target_tags.apply(lambda s: [t for t in s.split("|") if t]))
+    # Scores reconstruits : 1 pour les tags prédits, top-1 en tête -> mêmes décisions et même P@1
+    scores = np.zeros_like(y, dtype=float)
+    for i, p in enumerate(preds):
+        for t in p["tags"]:
+            scores[i, tags.index(t)] = 0.5
+        scores[i, tags.index(p["top"][0]["tag"])] = 1.0
+    rep = multilabel_report(y, scores, 0.5)
+
+    expected = json.load(open(f"results/{'tfidf' if model == 'tfidf' else 'distilbert'}_metrics.json"))
+    for k in ("precision@1", "micro_f1", "macro_f1"):
+        assert rep[k] == pytest.approx(expected[k], abs=1e-6), k
