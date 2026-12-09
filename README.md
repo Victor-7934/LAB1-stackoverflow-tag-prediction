@@ -22,7 +22,7 @@ Les modèles entraînés (`models/`) ne sont pas versionnés : le DistilBERT fai
 | Modèle | precision@1 | micro-F1 | macro-F1 | Entraînement |
 |---|---|---|---|---|
 | TF-IDF + régression logistique | 0,647 | **0,527** | **0,515** | ~20 s |
-| DistilBERT fine-tuné | **0,660** | 0,523 | 0,484 | ~45 min (CPU) |
+| DistilBERT fine-tuné | **0,660** | 0,522 | 0,478 | ~5 min (GPU T4, Colab) / ~45 min (CPU) |
 
 Les deux modèles sont à égalité aux erreurs statistiques près. Le TF-IDF est retenu : beaucoup plus rapide, léger et interprétable. DistilBERT est un peu meilleur sur le premier tag proposé, le TF-IDF sur les tags rares.
 
@@ -33,5 +33,7 @@ pip install -r requirements.txt
 ```
 
 Puis exécuter les notebooks dans l'ordre : 01, 02, 03.
+
+Le notebook 03 (DistilBERT) peut tourner sur **Google Colab** avec un GPU : *Fichier > Importer un notebook*, puis *Exécution > Modifier le type d'exécution > GPU T4*, puis *Tout exécuter*. Il clone ce dépôt et écrit checkpoints, modèle exporté et métriques dans `MyDrive/stackoverflow-tags/`. Si la session est coupée, relancer les cellules reprend l'entraînement depuis le checkpoint de reprise (`last.pt`). Récupérer ensuite `models/distilbert_tags/` dans le dossier local `models/`.
 
 Sous Windows avec un environnement conda non activé, la première cellule du notebook 02 ajoute `Library\bin` au `PATH`, sans quoi scikit-learn / scipy (MKL) peuvent faire planter le kernel.
