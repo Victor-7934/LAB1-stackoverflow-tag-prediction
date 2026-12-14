@@ -6,9 +6,11 @@ Doc interactive : http://127.0.0.1:8000/docs
 from __future__ import annotations
 
 import io
+import json
 import os
 from contextlib import asynccontextmanager
 from enum import Enum
+from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -18,6 +20,8 @@ from pydantic import BaseModel, Field, field_validator
 from app.predictor import Prediction, load_predictors
 
 MODELS_DIR = os.environ.get("MODELS_DIR", "models")
+RESULTS_DIR = os.environ.get("RESULTS_DIR", "results")   # métriques de test écrites par les notebooks
+METRIC_KEYS = ["precision@1", "micro_f1", "macro_f1", "samples_f1", "micro_precision", "micro_recall"]
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "tfidf")   # modèle retenu (cf. README)
 MAX_BATCH_ROWS = int(os.environ.get("MAX_BATCH_ROWS", "5000"))
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -28,7 +32,17 @@ MAX_TITLE_CHARS = 300
 async def lifespan(app: FastAPI):
     # Les modèles sont chargés une seule fois au démarrage, pas à chaque requête
     app.state.predictors = load_predictors(MODELS_DIR)
+    app.state.metrics = {name: _load_metrics(name) for name in app.state.predictors}
     yield
+
+
+def _load_metrics(name: str) -> dict[str, float] | None:
+    """Métriques du modèle sur le jeu de test (results/<nom>_metrics.json), None si absentes."""
+    path = Path(RESULTS_DIR) / f"{name}_metrics.json"
+    if not path.exists():
+        return None
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return {k: float(raw[k]) for k in METRIC_KEYS if k in raw}
 
 
 app = FastAPI(
@@ -85,6 +99,7 @@ class ModelInfo(BaseModel):
     threshold: float
     tags: list[str]
     default: bool
+    metrics: dict[str, float] | None = Field(None, description="Métriques sur le jeu de test (922 questions)")
 
 
 def _predictor(request: Request, model: ModelName):
@@ -107,7 +122,7 @@ def health(request: Request):
 @app.get("/models", response_model=list[ModelInfo])
 def models(request: Request):
     return [ModelInfo(name=name, description=p.description, threshold=p.threshold, tags=p.tags,
-                      default=name == DEFAULT_MODEL)
+                      default=name == DEFAULT_MODEL, metrics=request.app.state.metrics.get(name))
             for name, p in request.app.state.predictors.items()]
 
 

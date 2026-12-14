@@ -40,6 +40,8 @@ def test_models_describe_tags_and_default(client):
     infos = client.get("/models").json()
     assert sum(m["default"] for m in infos) == 1
     assert all(len(m["tags"]) == 50 and 0 < m["threshold"] < 1 for m in infos)
+    # Métriques de test des notebooks (results/<nom>_metrics.json), exposées pour l'interface
+    assert all(0 < m["metrics"]["precision@1"] < 1 and "macro_f1" in m["metrics"] for m in infos)
 
 
 @pytest.mark.parametrize("model", ["tfidf", "distilbert"])

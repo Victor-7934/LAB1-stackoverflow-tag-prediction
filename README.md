@@ -58,7 +58,7 @@ Documentation interactive : http://127.0.0.1:8000/docs
 | Route | Rôle |
 |---|---|
 | `GET /health` | État du serveur et modèles chargés |
-| `GET /models` | Pour chaque modèle : description, seuil, liste des 50 tags, modèle par défaut |
+| `GET /models` | Pour chaque modèle : description, seuil, liste des 50 tags, modèle par défaut, métriques sur le jeu de test |
 | `POST /predict` | Une question : `{"title": "...", "model": "tfidf" \| "distilbert", "top_k": 3}` |
 | `POST /predict/batch` | Un fichier (champ `file`) : CSV avec une colonne `title` (séparateur `,` `;` ou tabulation, autres colonnes conservées) ou `.txt` avec un titre par ligne. Champs `model` et `top_k` optionnels. `?format=csv` renvoie un CSV avec les colonnes `predicted_tags` et `top_tags` |
 

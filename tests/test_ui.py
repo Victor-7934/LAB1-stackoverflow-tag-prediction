@@ -63,6 +63,13 @@ def test_page_loads_with_models(ui):
     assert "Comparer les deux" in ui.sidebar.radio[0].options
 
 
+def test_sidebar_shows_test_metrics(ui):
+    # Un modèle : 4 cartes de métriques ; les deux : un tableau comparatif à la place
+    assert {m.label for m in ui.sidebar.metric} == {"Précision@1", "Micro-F1", "Macro-F1", "F1 / question"}
+    ui.sidebar.radio[0].set_value("compare").run()
+    assert not ui.exception and not ui.sidebar.metric and len(ui.sidebar.dataframe) == 1
+
+
 def test_predict_one_question(ui):
     ui.text_input[0].input("Segmentation fault when using malloc in a loop")
     ui.button[0].click().run()

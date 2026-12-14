@@ -14,6 +14,15 @@ from app.client import ApiClient, ApiError
 BLUE, BLUE_LIGHT = "#2a78d6", "#9ec5f4"   # palette des notebooks (text_utils) : tag retenu / non retenu
 MUTED = "#8c8c8c"                         # texte et seuil : lisible sur thème clair comme sombre
 LABELS = {"tfidf": "TF-IDF + régression logistique", "distilbert": "DistilBERT fine-tuné"}
+SHORT = {"tfidf": "TF-IDF", "distilbert": "DistilBERT"}
+RADIO_CAPTIONS = {"tfidf": "régression logistique", "distilbert": "transformer fine-tuné",
+                  "compare": "côte à côte"}
+METRICS = [   # (clé renvoyée par l'API, libellé, explication)
+    ("precision@1", "Précision@1", "Part des questions dont le tag le plus probable est un vrai tag."),
+    ("micro_f1", "Micro-F1", "F1 calculé sur toutes les paires (question, tag) : pèse surtout les tags fréquents."),
+    ("macro_f1", "Macro-F1", "Moyenne des F1 de chaque tag : un tag rare compte autant qu'un tag fréquent."),
+    ("samples_f1", "F1 / question", "F1 calculé question par question, puis moyenné."),
+]
 EXAMPLES = [
     "Segmentation fault when using malloc in a loop",
     "How to bind a ListBox to an ObservableCollection in XAML?",
@@ -58,6 +67,39 @@ def score_chart(pred: dict, threshold: float) -> alt.LayerChart:
     return (bars + values + rule + rule_label).properties(height=34 * len(df) + 20)
 
 
+def pct(v: float) -> str:
+    return f"{100 * v:.1f} %".replace(".", ",")
+
+
+def show_metrics(selected: list[str], by_name: dict):
+    """Carte « Performances » de la barre latérale : métriques de test du ou des modèles choisis."""
+    with st.container(border=True):
+        st.markdown("**:material/monitoring: Performances**")
+        st.caption("Jeu de test : 922 questions jamais vues à l'entraînement, le même pour les deux modèles.")
+        metrics = {m: by_name[m].get("metrics") for m in selected}
+        if not all(metrics.values()):
+            st.caption("Métriques indisponibles sur ce serveur.")
+            return
+        if len(selected) == 1:
+            m = selected[0]
+            others = [o for o in by_name if o != m and by_name[o].get("metrics")]
+            ref = by_name[others[0]]["metrics"] if others else None
+            cols = st.columns(2)
+            for i, (key, label, help_) in enumerate(METRICS):
+                delta = None
+                if ref:
+                    d = 100 * (metrics[m][key] - ref[key])
+                    delta = f"{d:+.1f} pt".replace(".", ",")
+                    help_ += f" Écart avec {SHORT.get(others[0], others[0])} en points."
+                cols[i % 2].metric(label, pct(metrics[m][key]), delta, help=help_)
+        else:
+            table = pd.DataFrame({SHORT.get(m, m): [metrics[m][k] for k, _, _ in METRICS] for m in selected},
+                                 index=[label for _, label, _ in METRICS])
+            st.dataframe(table.style.format(pct).highlight_max(axis=1, props="font-weight: 700"),
+                         width="stretch")
+            st.caption("En gras : le meilleur des deux modèles.")
+
+
 def show_prediction(pred: dict, model: dict):
     st.markdown(f"#### {LABELS.get(model['name'], model['name'])}")
     st.markdown("**Tags prédits :** " + "  ".join(f"`{t}`" for t in pred["tags"]))
@@ -80,16 +122,20 @@ by_name = {m["name"]: m for m in models}
 default = next(m["name"] for m in models if m["default"])
 
 with st.sidebar:
-    st.header("Réglages")
+    st.subheader(":material/tune: Réglages")
     choices = list(by_name) + (["compare"] if len(by_name) > 1 else [])
     choice = st.radio("Modèle", choices, index=choices.index(default),
-                      format_func=lambda n: "Comparer les deux" if n == "compare" else LABELS.get(n, n))
-    top_k = st.slider("Nombre de tags affichés", 1, 10, 5)
-    st.divider()
-    st.caption(f"API : {get_client().base_url}  ✅")
-    st.caption("✓ = tag retenu par le modèle (probabilité ≥ son seuil ; le plus probable est toujours retenu).")
+                      format_func=lambda n: "Comparer les deux" if n == "compare" else SHORT.get(n, n),
+                      captions=[RADIO_CAPTIONS.get(n, "") + (f" · seuil {by_name[n]['threshold']:.2f}"
+                                                             if n in by_name else "") for n in choices])
+    top_k = st.slider("Tags affichés", 1, 10, 5, help="Nombre de tags les plus probables montrés dans le graphique.")
+    selected = list(by_name) if choice == "compare" else [choice]
 
-selected = list(by_name) if choice == "compare" else [choice]
+    show_metrics(selected, by_name)
+
+    st.badge("API connectée", icon=":material/check_circle:", color="green")
+    st.caption(f"`{get_client().base_url}`")
+    st.caption("✓ = tag retenu (probabilité ≥ seuil du modèle ; le plus probable est toujours retenu).")
 tab_one, tab_file = st.tabs(["Une question", "Un fichier de questions"])
 
 with tab_one:
