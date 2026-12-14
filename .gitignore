@@ -3,6 +3,8 @@ __pycache__/
 .venv/
 .env
 
-# Modèles entraînés : régénérés par les notebooks 02 et 03 (le DistilBERT fait 255 Mo, trop lourd pour GitHub)
-models/
+# Modèles entraînés : régénérés par les notebooks 02 et 03 (le DistilBERT fait 255 Mo, trop lourd pour GitHub).
+# Seul le TF-IDF (11 Mo) est versionné : c'est le modèle servi par l'API déployée sur Render.
+models/*
+!models/tfidf_logreg.joblib
 .pytest_cache/

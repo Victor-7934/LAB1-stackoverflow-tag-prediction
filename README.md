@@ -20,7 +20,7 @@ TP1 « From PoC to Prod » : à partir du **titre** d'une question Stack Overflo
 | `streamlit_app.py` | Interface web Streamlit |
 | `tests/` | Tests de l'API (dont : l'API redonne les métriques des notebooks sur le jeu de test) |
 
-Les modèles entraînés (`models/`) ne sont pas versionnés : le DistilBERT fait 255 Mo. Ils sont recréés en exécutant les notebooks 02 et 03.
+Les modèles entraînés (`models/`) ne sont pas versionnés, sauf le TF-IDF (11 Mo, servi par l'API déployée) : le DistilBERT fait 255 Mo. Ils sont recréés en exécutant les notebooks 02 et 03.
 
 ## Résultats (jeu de test, 922 posts)
 
@@ -79,6 +79,16 @@ streamlit run streamlit_app.py
 ```
 
 Puis http://localhost:8501. Onglet *Une question* : tags prédits et probabilités des `top_k` tags (barre foncée et ✓ = tag retenu, pointillés = seuil du modèle), avec un mode *Comparer les deux* modèles. Onglet *Un fichier de questions* : envoi d'un CSV / .txt, tableau des résultats et téléchargement du CSV. L'URL de l'API se change avec la variable d'environnement `API_URL` (par défaut `http://127.0.0.1:8000`).
+
+## Déploiement sur Render
+
+[`render.yaml`](render.yaml) décrit deux services web gratuits : l'API (`stackoverflow-tags-api`) et l'interface (`stackoverflow-tags-ui`). Sur [render.com](https://render.com) : *New > Blueprint*, choisir ce dépôt et la branche, valider. Les deux services sont construits et lancés, chacun avec son adresse publique en `https://<nom>.onrender.com`.
+
+- **L'API en ligne ne sert que le modèle TF-IDF**, le modèle retenu. Le plan gratuit offre 512 Mo de RAM, et DistilBERT avec torch ne tient pas dedans. Le TF-IDF est le seul modèle versionné dans git (`models/tfidf_logreg.joblib`, 11 Mo), et l'API s'installe sans torch avec `requirements-api.txt`.
+- **L'interface appelle l'API par son adresse publique**, donnée par la variable `API_URL` dans `render.yaml`. Si Render a donné un autre nom à l'API (nom déjà pris), corriger `API_URL` dans *Environment* du service `stackoverflow-tags-ui`.
+- **Plan gratuit :** un service s'endort après 15 min sans requête. La première visite suivante prend environ une minute, le temps du réveil.
+
+Dépendances : `requirements-api.txt` (API, sans torch), `requirements-ui.txt` (interface) ; `requirements.txt` réunit les deux et ajoute torch, transformers et matplotlib pour tout faire en local.
 
 ## Tests
 

@@ -114,7 +114,9 @@ st.title("🏷️ Prédiction de tags Stack Overflow")
 st.caption("À partir du titre d'une question, le modèle propose ses tags parmi les 50 plus fréquents de Stack Overflow.")
 
 try:
-    models = get_models()
+    # Sur Render (plan gratuit), l'API s'endort après 15 min sans requête : le réveil prend ~1 min
+    with st.spinner("Connexion à l'API… (jusqu'à une minute si elle était en veille)"):
+        models = get_models()
 except ApiError as e:
     st.error(str(e))
     st.stop()
@@ -124,10 +126,15 @@ default = next(m["name"] for m in models if m["default"])
 with st.sidebar:
     st.subheader(":material/tune: Réglages")
     choices = list(by_name) + (["compare"] if len(by_name) > 1 else [])
-    choice = st.radio("Modèle", choices, index=choices.index(default),
-                      format_func=lambda n: "Comparer les deux" if n == "compare" else SHORT.get(n, n),
-                      captions=[RADIO_CAPTIONS.get(n, "") + (f" · seuil {by_name[n]['threshold']:.2f}"
-                                                             if n in by_name else "") for n in choices])
+    if len(choices) > 1:
+        choice = st.radio("Modèle", choices, index=choices.index(default),
+                          format_func=lambda n: "Comparer les deux" if n == "compare" else SHORT.get(n, n),
+                          captions=[RADIO_CAPTIONS.get(n, "") + (f" · seuil {by_name[n]['threshold']:.2f}"
+                                                                 if n in by_name else "") for n in choices])
+    else:   # ex. API déployée sur Render : TF-IDF seul, DistilBERT ne tient pas dans le plan gratuit
+        choice = choices[0]
+        st.markdown(f"**Modèle :** {LABELS.get(choice, choice)} · seuil {by_name[choice]['threshold']:.2f}")
+        st.caption("C'est le seul modèle chargé par ce serveur d'API.")
     top_k = st.slider("Tags affichés", 1, 10, 5, help="Nombre de tags les plus probables montrés dans le graphique.")
     selected = list(by_name) if choice == "compare" else [choice]
 
