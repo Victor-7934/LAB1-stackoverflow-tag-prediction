@@ -26,6 +26,7 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.14.2
-      # Adresse publique de l'API : à corriger dans le tableau de bord si Render lui a donné un autre nom
+      # Adresse publique de l'API. Render a ajouté le suffixe « -cu9y » (nom déjà pris) :
+      # si l'API est recréée sous un autre nom, corriger aussi API_URL dans Environment du service UI
       - key: API_URL
-        value: https://stackoverflow-tags-api.onrender.com
+        value: https://stackoverflow-tags-api-cu9y.onrender.com
