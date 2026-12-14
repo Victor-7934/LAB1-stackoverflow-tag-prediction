@@ -12,6 +12,7 @@ import streamlit as st
 from app.client import ApiClient, ApiError
 
 BLUE, BLUE_LIGHT = "#2a78d6", "#9ec5f4"   # palette des notebooks (text_utils) : tag retenu / non retenu
+MUTED = "#8c8c8c"                         # texte et seuil : lisible sur thème clair comme sombre
 LABELS = {"tfidf": "TF-IDF + régression logistique", "distilbert": "DistilBERT fine-tuné"}
 EXAMPLES = [
     "Segmentation fault when using malloc in a loop",
@@ -38,19 +39,21 @@ def score_chart(pred: dict, threshold: float) -> alt.LayerChart:
     df = pd.DataFrame(pred["top"])
     df["retenu"] = df.tag.isin(pred["tags"])
     df["label"] = [f"✓ {t}" if r else t for t, r in zip(df.tag, df.retenu)]
-    y = alt.Y("label:N", sort=None, title=None, axis=alt.Axis(ticks=False, domain=False, labelFontSize=13))
+    # Ordre explicite (probabilité décroissante, comme renvoyé par l'API) : avec sort=None,
+    # la fusion des domaines entre les couches du graphique mélange l'ordre des barres.
+    y = alt.Y("label:N", sort=df.label.tolist(), title=None, axis=alt.Axis(ticks=False, domain=False, labelFontSize=13))
     x = alt.X("score:Q", title="probabilité", scale=alt.Scale(domain=[0, 1.12]),
               axis=alt.Axis(values=[0, 0.25, 0.5, 0.75, 1], format=".0%"))
     tooltip = [alt.Tooltip("tag:N"), alt.Tooltip("score:Q", format=".3f"), alt.Tooltip("retenu:N", title="retenu")]
     bars = alt.Chart(df).mark_bar(cornerRadiusEnd=4, size=18).encode(
         y=y, x=x, tooltip=tooltip,
         color=alt.condition("datum.retenu", alt.value(BLUE), alt.value(BLUE_LIGHT)))
-    values = alt.Chart(df).mark_text(align="left", dx=5, fontSize=12).encode(
+    values = alt.Chart(df).mark_text(align="left", dx=5, fontSize=12, color=MUTED).encode(
         y=y, x=x, text=alt.Text("score:Q", format=".2f"))
     seuil = pd.DataFrame({"score": [threshold], "texte": [f"seuil {threshold:.2f}"]})
-    rule = alt.Chart(seuil).mark_rule(strokeDash=[4, 3], strokeWidth=1.5, opacity=0.7).encode(
+    rule = alt.Chart(seuil).mark_rule(strokeDash=[4, 3], strokeWidth=1.5, color=MUTED).encode(
         x="score:Q", tooltip=[alt.Tooltip("score:Q", title="seuil de décision", format=".2f")])
-    rule_label = alt.Chart(seuil).mark_text(align="left", dx=4, dy=-6, fontSize=11, opacity=0.8).encode(
+    rule_label = alt.Chart(seuil).mark_text(align="left", dx=4, dy=-6, fontSize=11, color=MUTED).encode(
         x="score:Q", y=alt.value(0), text="texte:N")
     return (bars + values + rule + rule_label).properties(height=34 * len(df) + 20)
 
