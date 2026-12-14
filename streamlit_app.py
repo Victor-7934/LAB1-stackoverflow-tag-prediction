@@ -102,8 +102,11 @@ def show_metrics(selected: list[str], by_name: dict):
 
 def show_prediction(pred: dict, model: dict):
     st.markdown(f"#### {LABELS.get(model['name'], model['name'])}")
+    threshold = pred.get("threshold", model["threshold"])   # seuil réellement utilisé par l'API
+    if abs(threshold - model["threshold"]) > 1e-9:
+        st.caption(f"Seuil modifié : {threshold:.2f} (par défaut {model['threshold']:.2f})")
     st.markdown("**Tags prédits :** " + "  ".join(f"`{t}`" for t in pred["tags"]))
-    st.altair_chart(score_chart(pred, model["threshold"]), width="stretch")
+    st.altair_chart(score_chart(pred, threshold), width="stretch")
     with st.expander("Voir les valeurs"):
         st.dataframe(pd.DataFrame(pred["top"]).assign(retenu=lambda d: d.tag.isin(pred["tags"])),
                      hide_index=True, width="stretch")
@@ -138,7 +141,20 @@ with st.sidebar:
     top_k = st.slider("Tags affichés", 1, 10, 5, help="Nombre de tags les plus probables montrés dans le graphique.")
     selected = list(by_name) if choice == "compare" else [choice]
 
+    # Seuil de décision : par défaut celui de chaque modèle (choisi sur la validation), modifiable ici
+    custom = st.toggle("Modifier le seuil", help="Un tag est retenu si sa probabilité est ≥ au seuil. "
+                       "Par défaut, chaque modèle utilise le seuil qui maximise son micro-F1 sur la validation.")
+    thresholds = {}
+    if custom:
+        for m in by_name if choice == "compare" else [choice]:
+            thresholds[m] = st.slider(f"Seuil · {SHORT.get(m, m)}" if choice == "compare" else "Seuil",
+                                      0.05, 0.95, round(by_name[m]["threshold"], 2), 0.01, key=f"seuil_{m}")
+        st.caption("Plus bas : plus de tags proposés, mais plus d'erreurs. Plus haut : moins de tags, mais plus d'oublis.")
+
     show_metrics(selected, by_name)
+    if custom:
+        st.caption("Les performances ci-dessus sont mesurées au seuil par défaut du modèle "
+                   "(la Précision@1, elle, ne dépend pas du seuil).")
 
     st.badge("API connectée", icon=":material/check_circle:", color="green")
     st.caption(f"`{get_client().base_url}`")
@@ -155,7 +171,7 @@ with tab_one:
         st.warning("Écris un titre ou choisis un exemple.")
     elif submitted:
         try:
-            preds = {m: get_client().predict(question, m, top_k) for m in selected}
+            preds = {m: get_client().predict(question, m, top_k, thresholds.get(m)) for m in selected}
         except ApiError as e:
             st.error(str(e))
         else:
@@ -173,11 +189,14 @@ with tab_file:
     if upload is not None and st.button("Prédire les tags du fichier", type="primary"):
         try:
             with st.spinner("Prédiction en cours…"):
-                result = get_client().predict_batch_csv(upload.name, upload.getvalue(), batch_model, top_k)
+                result = get_client().predict_batch_csv(upload.name, upload.getvalue(), batch_model, top_k,
+                                                        thresholds.get(batch_model))
         except ApiError as e:
             st.error(str(e))
         else:
             df = pd.read_csv(io.BytesIO(result), dtype=str, keep_default_na=False)
-            st.success(f"{len(df)} questions traitées avec {LABELS.get(batch_model, batch_model)}.")
+            used = thresholds.get(batch_model, by_name[batch_model]["threshold"])
+            st.success(f"{len(df)} questions traitées avec {LABELS.get(batch_model, batch_model)} "
+                       f"(seuil {used:.2f}).")
             st.dataframe(df, hide_index=True, width="stretch")
             st.download_button("Télécharger le CSV", result, file_name="predictions.csv", mime="text/csv")

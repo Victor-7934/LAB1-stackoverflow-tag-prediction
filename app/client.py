@@ -43,11 +43,18 @@ class ApiClient:
     def models(self) -> list[dict]:
         return self._call("GET", "/models").json()
 
-    def predict(self, title: str, model: str, top_k: int) -> dict:
-        return self._call("POST", "/predict", json={"title": title, "model": model, "top_k": top_k}).json()
+    def predict(self, title: str, model: str, top_k: int, threshold: float | None = None) -> dict:
+        """`threshold` : seuil de décision ; None = celui du modèle."""
+        body = {"title": title, "model": model, "top_k": top_k}
+        if threshold is not None:
+            body["threshold"] = threshold
+        return self._call("POST", "/predict", json=body).json()
 
-    def predict_batch_csv(self, filename: str, content: bytes, model: str, top_k: int) -> bytes:
+    def predict_batch_csv(self, filename: str, content: bytes, model: str, top_k: int,
+                          threshold: float | None = None) -> bytes:
         """Renvoie le fichier CSV de l'API : colonnes d'origine + predicted_tags + top_tags."""
+        data = {"model": model, "top_k": str(top_k)}
+        if threshold is not None:
+            data["threshold"] = str(threshold)
         return self._call("POST", "/predict/batch", params={"format": "csv"},
-                          files={"file": (filename, content)},
-                          data={"model": model, "top_k": str(top_k)}).content
+                          files={"file": (filename, content)}, data=data).content

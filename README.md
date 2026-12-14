@@ -62,7 +62,7 @@ Documentation interactive : http://127.0.0.1:8000/docs
 | `POST /predict` | Une question : `{"title": "...", "model": "tfidf" \| "distilbert", "top_k": 3}` |
 | `POST /predict/batch` | Un fichier (champ `file`) : CSV avec une colonne `title` (séparateur `,` `;` ou tabulation, autres colonnes conservées) ou `.txt` avec un titre par ligne. Champs `model` et `top_k` optionnels. `?format=csv` renvoie un CSV avec les colonnes `predicted_tags` et `top_tags` |
 
-`model` vaut `tfidf` par défaut (le modèle retenu). Chaque prédiction renvoie `tags` (score ≥ seuil du modèle, au moins le plus probable) et `top` (les `top_k` tags les plus probables avec leur score). Limites : titre de 300 caractères, fichier de 5 Mo et 5 000 lignes.
+`model` vaut `tfidf` par défaut (le modèle retenu). `threshold` (optionnel, entre 0 et 1, pour `/predict` comme pour `/predict/batch`) remplace le seuil de décision du modèle, choisi sur la validation ; la réponse indique le seuil utilisé. Chaque prédiction renvoie `tags` (score ≥ seuil du modèle, au moins le plus probable) et `top` (les `top_k` tags les plus probables avec leur score). Limites : titre de 300 caractères, fichier de 5 Mo et 5 000 lignes.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" \

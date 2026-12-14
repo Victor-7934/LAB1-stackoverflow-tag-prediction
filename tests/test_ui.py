@@ -86,6 +86,16 @@ def test_compare_both_models(ui):
     assert len(headers) == 2
 
 
+def test_custom_threshold_is_sent_to_api(ui):
+    assert not ui.sidebar.slider[1:]   # curseur de seuil caché tant que l'interrupteur est coupé
+    ui.sidebar.toggle[0].set_value(True).run()
+    ui.sidebar.slider(key="seuil_tfidf").set_value(0.05).run()
+    ui.selectbox[0].set_value("How do I parse JSON in Python?")
+    ui.button[0].click().run()
+    assert not ui.exception
+    assert any("Seuil modifié : 0.05" in c.value for c in ui.caption)
+
+
 def test_empty_question_shows_warning(ui):
     ui.button[0].click().run()
     assert ui.warning and not ui.exception

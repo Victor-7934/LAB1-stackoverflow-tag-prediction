@@ -74,6 +74,7 @@ class PredictIn(BaseModel):
                        examples=["Segmentation fault when using malloc in a loop"])
     model: ModelName = ModelName(DEFAULT_MODEL)
     top_k: int = Field(3, ge=1, le=10)
+    threshold: float | None = Field(None, gt=0, lt=1, description="Seuil de décision ; par défaut celui du modèle")
 
     @field_validator("title")
     @classmethod
@@ -85,10 +86,12 @@ class PredictIn(BaseModel):
 
 class PredictOut(PredictionOut):
     model: ModelName
+    threshold: float = Field(description="Seuil de décision utilisé")
 
 
 class BatchOut(BaseModel):
     model: ModelName
+    threshold: float = Field(description="Seuil de décision utilisé")
     count: int
     predictions: list[PredictionOut]
 
@@ -129,8 +132,10 @@ def models(request: Request):
 @app.post("/predict", response_model=PredictOut)
 def predict(body: PredictIn, request: Request):
     """Prédit les tags d'une seule question."""
-    p = _predictor(request, body.model).predict([body.title], top_k=body.top_k)[0]
-    return PredictOut(model=body.model, **_out(p).model_dump())
+    predictor = _predictor(request, body.model)
+    threshold = predictor.threshold if body.threshold is None else body.threshold
+    p = predictor.predict([body.title], top_k=body.top_k, threshold=threshold)[0]
+    return PredictOut(model=body.model, threshold=threshold, **_out(p).model_dump())
 
 
 def _read_titles(file: UploadFile, raw: bytes) -> pd.DataFrame:
@@ -163,6 +168,7 @@ async def predict_batch(
     file: UploadFile = File(description="CSV avec une colonne 'title', ou .txt avec un titre par ligne"),
     model: ModelName = Form(ModelName(DEFAULT_MODEL)),
     top_k: int = Form(3, ge=1, le=10),
+    threshold: float | None = Form(None, gt=0, lt=1, description="Seuil de décision ; par défaut celui du modèle"),
     format: str = Query("json", pattern="^(json|csv)$", description="json, ou csv pour récupérer un fichier"),
 ):
     """Prédit les tags de toutes les questions d'un fichier."""
@@ -177,8 +183,10 @@ async def predict_batch(
 
     titles = df["title"].astype(str).str.strip().str.slice(0, MAX_TITLE_CHARS)
     filled = titles != ""
+    predictor = _predictor(request, model)
+    threshold = predictor.threshold if threshold is None else threshold
     preds = dict(zip(titles.index[filled],
-                     _predictor(request, model).predict(titles[filled].tolist(), top_k=top_k)))
+                     predictor.predict(titles[filled].tolist(), top_k=top_k, threshold=threshold)))
     # Une ligne sans titre reste dans la sortie (pour garder l'alignement avec le fichier), sans tags
     outs = [_out(preds[i]) if i in preds else PredictionOut(title="", tags=[], top=[]) for i in titles.index]
 
@@ -190,4 +198,4 @@ async def predict_batch(
         res.to_csv(buf, index=False, lineterminator="\n")
         return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
                                  headers={"Content-Disposition": "attachment; filename=predictions.csv"})
-    return BatchOut(model=model, count=len(outs), predictions=outs)
+    return BatchOut(model=model, threshold=threshold, count=len(outs), predictions=outs)

@@ -48,11 +48,12 @@ class TagPredictor:
         """Probabilité de chaque tag, shape (len(titles), len(self.tags))."""
         raise NotImplementedError
 
-    def predict(self, titles: list[str], top_k: int = 3) -> list[Prediction]:
+    def predict(self, titles: list[str], top_k: int = 3, threshold: float | None = None) -> list[Prediction]:
+        """`threshold` remplace le seuil du modèle (choisi sur la validation) pour cet appel seulement."""
         if not titles:
             return []
         s = self.scores(titles)
-        chosen = decide(s, self.threshold)
+        chosen = decide(s, self.threshold if threshold is None else threshold)
         order = np.argsort(-s, axis=1)   # tags du plus au moins probable
         return [
             Prediction(

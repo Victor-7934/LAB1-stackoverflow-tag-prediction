@@ -44,6 +44,22 @@ def test_models_describe_tags_and_default(client):
     assert all(0 < m["metrics"]["precision@1"] < 1 and "macro_f1" in m["metrics"] for m in infos)
 
 
+def test_predict_threshold_can_be_changed(client):
+    title = "How to center a div horizontally?"
+    default = client.post("/predict", json={"title": title, "model": "tfidf"}).json()
+    infos = {m["name"]: m for m in client.get("/models").json()}
+    assert default["threshold"] == infos["tfidf"]["threshold"]
+    # Seuil plus bas : au moins autant de tags retenus ; très haut : seul le plus probable reste
+    low = client.post("/predict", json={"title": title, "model": "tfidf", "threshold": 0.05}).json()
+    high = client.post("/predict", json={"title": title, "model": "tfidf", "threshold": 0.999}).json()
+    assert low["threshold"] == 0.05 and set(default["tags"]) <= set(low["tags"])
+    assert high["tags"] == [default["top"][0]["tag"]]
+    assert client.post("/predict", json={"title": title, "threshold": 1.5}).status_code == 422
+    batch = client.post("/predict/batch", files={"file": ("q.txt", title.encode())},
+                        data={"model": "tfidf", "threshold": "0.05"}).json()
+    assert batch["threshold"] == 0.05 and batch["predictions"][0]["tags"] == low["tags"]
+
+
 @pytest.mark.parametrize("model", ["tfidf", "distilbert"])
 @pytest.mark.parametrize("title, expected", [
     ("Segmentation fault when using malloc in a loop", "c"),
