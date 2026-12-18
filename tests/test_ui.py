@@ -87,9 +87,9 @@ def test_compare_both_models(ui):
 
 
 def test_custom_threshold_is_sent_to_api(ui):
-    assert not ui.sidebar.slider[1:]   # curseur de seuil caché tant que l'interrupteur est coupé
-    ui.sidebar.toggle[0].set_value(True).run()
-    ui.sidebar.slider(key="seuil_tfidf").set_value(0.05).run()
+    cutoff = ui.sidebar.slider(key="seuil_tfidf")   # toujours visible, de 0 à 1
+    assert (cutoff.min, cutoff.max, cutoff.value) == (0.0, 1.0, 0.65)
+    cutoff.set_value(0.05).run()
     ui.selectbox[0].set_value("How do I parse JSON in Python?")
     ui.button[0].click().run()
     assert not ui.exception

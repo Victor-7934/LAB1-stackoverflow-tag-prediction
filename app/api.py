@@ -74,7 +74,7 @@ class PredictIn(BaseModel):
                        examples=["Segmentation fault when using malloc in a loop"])
     model: ModelName = ModelName(DEFAULT_MODEL)
     top_k: int = Field(3, ge=1, le=10)
-    threshold: float | None = Field(None, gt=0, lt=1, description="Seuil de décision ; par défaut celui du modèle")
+    threshold: float | None = Field(None, ge=0, le=1, description="Seuil de décision ; par défaut celui du modèle")
 
     @field_validator("title")
     @classmethod
@@ -168,7 +168,7 @@ async def predict_batch(
     file: UploadFile = File(description="CSV avec une colonne 'title', ou .txt avec un titre par ligne"),
     model: ModelName = Form(ModelName(DEFAULT_MODEL)),
     top_k: int = Form(3, ge=1, le=10),
-    threshold: float | None = Form(None, gt=0, lt=1, description="Seuil de décision ; par défaut celui du modèle"),
+    threshold: float | None = Form(None, ge=0, le=1, description="Seuil de décision ; par défaut celui du modèle"),
     format: str = Query("json", pattern="^(json|csv)$", description="json, ou csv pour récupérer un fichier"),
 ):
     """Prédit les tags de toutes les questions d'un fichier."""

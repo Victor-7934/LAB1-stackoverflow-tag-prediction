@@ -54,6 +54,9 @@ def test_predict_threshold_can_be_changed(client):
     high = client.post("/predict", json={"title": title, "model": "tfidf", "threshold": 0.999}).json()
     assert low["threshold"] == 0.05 and set(default["tags"]) <= set(low["tags"])
     assert high["tags"] == [default["top"][0]["tag"]]
+    zero = client.post("/predict", json={"title": title, "model": "tfidf", "threshold": 0}).json()
+    one = client.post("/predict", json={"title": title, "model": "tfidf", "threshold": 1}).json()
+    assert len(zero["tags"]) == 50 and len(one["tags"]) == 1   # bornes 0 et 1 acceptées
     assert client.post("/predict", json={"title": title, "threshold": 1.5}).status_code == 422
     batch = client.post("/predict/batch", files={"file": ("q.txt", title.encode())},
                         data={"model": "tfidf", "threshold": "0.05"}).json()

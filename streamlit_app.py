@@ -132,27 +132,29 @@ with st.sidebar:
     if len(choices) > 1:
         choice = st.radio("Modèle", choices, index=choices.index(default),
                           format_func=lambda n: "Comparer les deux" if n == "compare" else SHORT.get(n, n),
-                          captions=[RADIO_CAPTIONS.get(n, "") + (f" · seuil {by_name[n]['threshold']:.2f}"
+                          captions=[RADIO_CAPTIONS.get(n, "") + (f" · seuil par défaut {by_name[n]['threshold']:.2f}"
                                                                  if n in by_name else "") for n in choices])
     else:   # ex. API déployée sur Render : TF-IDF seul, DistilBERT ne tient pas dans le plan gratuit
         choice = choices[0]
-        st.markdown(f"**Modèle :** {LABELS.get(choice, choice)} · seuil {by_name[choice]['threshold']:.2f}")
+        st.markdown(f"**Modèle :** {LABELS.get(choice, choice)} · seuil par défaut {by_name[choice]['threshold']:.2f}")
         st.caption("C'est le seul modèle chargé par ce serveur d'API.")
     top_k = st.slider("Tags affichés", 1, 10, 5, help="Nombre de tags les plus probables montrés dans le graphique.")
     selected = list(by_name) if choice == "compare" else [choice]
 
-    # Seuil de décision : par défaut celui de chaque modèle (choisi sur la validation), modifiable ici
-    custom = st.toggle("Modifier le seuil", help="Un tag est retenu si sa probabilité est ≥ au seuil. "
-                       "Par défaut, chaque modèle utilise le seuil qui maximise son micro-F1 sur la validation.")
-    thresholds = {}
-    if custom:
-        for m in by_name if choice == "compare" else [choice]:
-            thresholds[m] = st.slider(f"Seuil · {SHORT.get(m, m)}" if choice == "compare" else "Seuil",
-                                      0.05, 0.95, round(by_name[m]["threshold"], 2), 0.01, key=f"seuil_{m}")
-        st.caption("Plus bas : plus de tags proposés, mais plus d'erreurs. Plus haut : moins de tags, mais plus d'oublis.")
+    # Seuil de décision (cut-off) : part de celui de chaque modèle (choisi sur la validation), réglable de 0 à 1
+    thresholds = {}   # seulement les seuils modifiés ; sinon l'API applique celui du modèle
+    for m in selected:
+        base = round(by_name[m]["threshold"], 2)
+        value = st.slider(f"Seuil (cut-off) · {SHORT.get(m, m)}" if len(selected) > 1 else "Seuil (cut-off)",
+                          0.0, 1.0, base, 0.01, key=f"seuil_{m}",
+                          help=f"Un tag est retenu si sa probabilité est ≥ au seuil. Par défaut : {base:.2f}, "
+                               "la valeur qui maximise le micro-F1 sur la validation.")
+        if value != base:
+            thresholds[m] = value
+    st.caption("Plus bas : plus de tags, mais plus d'erreurs. Plus haut : moins de tags, mais plus d'oublis.")
 
     show_metrics(selected, by_name)
-    if custom:
+    if thresholds:
         st.caption("Les performances ci-dessus sont mesurées au seuil par défaut du modèle "
                    "(la Précision@1, elle, ne dépend pas du seuil).")
 
