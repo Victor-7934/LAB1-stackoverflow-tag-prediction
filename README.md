@@ -55,7 +55,7 @@ Chaque lundi matin, GitHub Actions :
 1. récupère les questions posées sur Stack Overflow depuis la dernière collecte (`collecte.py`), en plus des CSV déposés à la main dans `data/nouvelles/` sur la branche `main` ; s'il n'y a rien de nouveau, s'arrête ;
 2. réentraîne les quatre modèles TF-IDF sur les données d'origine et toutes les nouvelles ;
 3. note l'ancien et le nouveau modèle `tfidf` **sur les mêmes questions de test** : les 922 d'origine, plus une nouvelle question sur cinq, jamais utilisée à l'entraînement ;
-4. si la precision@1 **et** le micro-F1 progressent, et que les tests passent : ouvre une pull request sur `main` avec le tableau comparatif et la fusionne. Render redéploie alors l'API. Sinon, `main` ne change pas et la comparaison reste lisible dans l'onglet *Actions*.
+4. si la precision@1 **et** le micro-F1 progressent d'au moins 0,5 point, et que les tests passent : ouvre une pull request sur `main` avec le tableau comparatif et la fusionne. Render redéploie alors l'API. Sinon, `main` ne change pas et la comparaison reste lisible dans l'onglet *Actions*.
 
 Le jeu de test grandit avec les données : d'une semaine à l'autre, les métriques affichées peuvent baisser alors que le modèle progresse. Seule la comparaison de la pull request, faite sur les mêmes questions, dit si le modèle est meilleur. La liste des 50 tags, elle, ne change pas.
 

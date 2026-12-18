@@ -37,7 +37,8 @@ MAIN = "tfidf"   # modèle principal : c'est lui qui décide du remplacement
 # Même recette pour tous : seule change la part des questions d'entraînement utilisée
 MODELS = {"tfidf": (1.0, "tfidf_logreg.joblib"), "tfidf_75": (0.75, "tfidf_75.joblib"),
           "tfidf_50": (0.50, "tfidf_50.joblib"), "tfidf_25": (0.25, "tfidf_25.joblib")}
-DECIDING = ["precision@1", "micro_f1"]   # les deux doivent progresser pour remplacer le modèle
+DECIDING = ["precision@1", "micro_f1"]   # les deux doivent progresser pour remplacer le modèle...
+MIN_GAIN = 0.005                         # ... d'au moins 0,5 point : un gain plus petit peut être dû au hasard
 LABELS = {"precision@1": "Précision@1", "micro_f1": "Micro-F1", "macro_f1": "Macro-F1"}
 
 
@@ -140,17 +141,17 @@ def fit_all(X, Y, subsets: dict[str, np.ndarray]) -> dict[str, tuple[object, flo
 
 
 def is_better(new: dict, old: dict) -> bool:
-    return all(new[k] > old[k] for k in DECIDING)
+    return all(new[k] - old[k] >= MIN_GAIN - 1e-9 for k in DECIDING)
 
 
 # ------------------------------------------------------------------------------ programme
 def report_md(old: dict, new: dict, all_new: dict, by_origin: list, n_train: int, n_test: int, better: bool) -> str:
     pct = lambda v: f"{100 * v:.1f} %".replace(".", ",")
     pts = lambda v: f"{100 * v:+.1f} pt".replace(".", ",")
-    lines = [f"**{'Le nouveau modèle est meilleur' if better else 'Pas d’amélioration : le modèle actuel est conservé'}.**",
+    lines = [f"**{'Le nouveau modèle est meilleur' if better else 'Pas d’amélioration suffisante : le modèle actuel est conservé'}.**",
              "", f"Les deux modèles sont notés sur les mêmes {n_test} questions de test, "
              "que ni l'un ni l'autre n'a vues à l'entraînement. "
-             "Règle : la Précision@1 **et** le Micro-F1 doivent progresser.", "",
+             "Règle : la Précision@1 **et** le Micro-F1 doivent progresser d'au moins 0,5 point.", "",
              "| Métrique | Modèle actuel | Nouveau modèle | Écart |", "|---|---|---|---|"]
     lines += [f"| {l} | {pct(old[k])} | {pct(new[k])} | {pts(new[k] - old[k])} |" for k, l in LABELS.items()]
     lines += ["", "Micro-F1 selon l'origine des questions de test :", "",

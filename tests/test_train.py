@@ -44,8 +44,10 @@ def test_fingerprint_ignores_line_endings(tmp_path):
     assert train.new_files(tmp_path) == unix
 
 
-@pytest.mark.parametrize("p1, f1, expected", [(0.6, 0.6, True), (0.6, 0.5, False), (0.4, 0.6, False), (0.5, 0.5, False)])
-def test_replaced_only_if_both_metrics_improve(p1, f1, expected):
+@pytest.mark.parametrize("p1, f1, expected", [
+    (0.6, 0.6, True), (0.6, 0.5, False), (0.4, 0.6, False), (0.5, 0.5, False),
+    (0.505, 0.505, True), (0.504, 0.6, False)])
+def test_replaced_only_if_both_metrics_gain_half_a_point(p1, f1, expected):
     assert train.is_better({"precision@1": p1, "micro_f1": f1}, {"precision@1": 0.5, "micro_f1": 0.5}) is expected
 
 
