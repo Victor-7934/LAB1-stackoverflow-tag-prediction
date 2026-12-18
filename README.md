@@ -2,6 +2,35 @@
 
 TP1 « From PoC to Prod » : à partir du **titre** d'une question Stack Overflow, prédire ses tags parmi les **50 plus fréquents** (classification multi-label).
 
+## En bref
+
+À partir du titre d'une question, le modèle propose ses tags (`python`, `html`, `sql`…) parmi 50 possibles. Le projet est en ligne : [interface](https://stackoverflow-tags-ui.onrender.com) et [API](https://stackoverflow-tags-api-cu9y.onrender.com/docs).
+
+1. **Modèles :** TF-IDF + régression logistique et DistilBERT obtiennent des résultats proches ; le TF-IDF, plus léger, est retenu.
+2. **API (FastAPI) :** reçoit une question ou un fichier, renvoie les tags.
+3. **Interface (Streamlit) :** choix et comparaison des modèles, seuil réglable, performances.
+4. **Mise en ligne (Render) :** API et interface accessibles par un lien public.
+5. **Quatre modèles au choix :** la même recette, entraînée sur 25, 50, 75 ou 100 % des questions.
+6. **Nouvelles données :** environ 22 000 vraies questions récupérées par l'API de Stack Overflow.
+7. **Réentraînement automatique :** chaque lundi, les modèles sont réentraînés, et remplacés seulement si le gain atteint 0,5 point.
+
+Nouvelles questions → réentraînement → comparaison → pull request → `main` → site à jour
+
+Premier réentraînement (18/12/2026), ancien et nouveau modèle notés sur les mêmes 5 508 questions de test ([détail](https://github.com/Victor-7934/LAB1-stackoverflow-tag-prediction/pull/2)) :
+
+| | Avant | Après |
+|---|---|---|
+| Questions d'entraînement | 3 687 | **21 238** |
+| precision@1 (le premier tag proposé est juste) | 46,8 % | **63,9 %** |
+| micro-F1 | 32,7 % | **44,2 %** |
+
+**Limites :**
+
+- Les 50 tags ont été choisis au départ : des tags plus récents comme `flutter` ou `rust` ne sont jamais proposés.
+- L'hébergement gratuit s'endort après 15 min sans visite ; le réveil prend environ une minute.
+- DistilBERT n'est pas en ligne : il ne tient pas dans la mémoire du plan gratuit.
+- Chaque remplacement des modèles ajoute environ 100 Mo à l'historique du dépôt.
+
 ## Contenu
 
 | Fichier | Rôle |
@@ -24,9 +53,9 @@ TP1 « From PoC to Prod » : à partir du **titre** d'une question Stack Overflo
 | `streamlit_app.py` | Interface web Streamlit |
 | `tests/` | Tests de l'API, de l'interface et du réentraînement |
 
-Les modèles entraînés (`models/`) ne sont pas versionnés, sauf les TF-IDF (3 à 8 Mo chacun, servis par l'API déployée) : le DistilBERT fait 255 Mo, il est recréé par le notebook 03. Le notebook 02 documente le choix du modèle TF-IDF ; le relancer remplace le modèle `tfidf` par sa version entraînée sur les seules données d'origine (`python train.py --force` rétablit l'ensemble).
+Les modèles entraînés (`models/`) ne sont pas versionnés, sauf les TF-IDF (13 à 36 Mo chacun, servis par l'API déployée) : le DistilBERT fait 255 Mo, il est recréé par le notebook 03. Le notebook 02 documente le choix du modèle TF-IDF ; le relancer remplace le modèle `tfidf` par sa version entraînée sur les seules données d'origine (`python train.py --force` rétablit l'ensemble).
 
-## Résultats (jeu de test, 922 posts)
+## Résultats sur les données d'origine (jeu de test, 922 posts)
 
 | Modèle | precision@1 | micro-F1 | macro-F1 | Entraînement |
 |---|---|---|---|---|
