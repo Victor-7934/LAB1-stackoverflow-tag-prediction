@@ -1,13 +1,17 @@
 {
  "model": "TF-IDF + LogReg (25% des questions)",
- "precision@1": 0.5611038107752957,
- "micro_f1": 0.45051500223914015,
- "macro_f1": 0.416978491569462,
- "samples_f1": 0.3962400578452639,
- "micro_precision": 0.44592198581560283,
- "micro_recall": 0.45520361990950226,
- "threshold": 0.4600000000000001,
- "n_train": 922,
- "n_test": 922,
- "new_files": {}
+ "precision@1": 0.5770586350528677,
+ "micro_f1": 0.3954312721543915,
+ "macro_f1": 0.3788064460079271,
+ "samples_f1": 0.2951896808105958,
+ "micro_precision": 0.3284802879110093,
+ "micro_recall": 0.49666089537472174,
+ "threshold": 0.45000000000000007,
+ "n_train": 5310,
+ "n_test": 5508,
+ "new_files": {
+  "stackoverflow_api_2026-05-28_05h26.csv": "881942e0765bc972",
+  "stackoverflow_api_2026-12-18_10h54.csv": "38b6815b602965c4",
+  "stackoverflow_api_2026-12-18_11h30.csv": "4b96d82bdbcabcc6"
+ }
 }
