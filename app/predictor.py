@@ -37,7 +37,6 @@ class Prediction:
 class TagPredictor:
     """Modèle exporté prêt à prédire. Les sous-classes n'implémentent que `scores`."""
 
-    name: str
     description: str
 
     def __init__(self, tags: list[str], threshold: float):
@@ -66,7 +65,6 @@ class TagPredictor:
 
 
 class TfidfPredictor(TagPredictor):
-    name = "tfidf"
     description = "TF-IDF (mots + caractères) + régression logistique One-vs-Rest"
 
     def __init__(self, path: Path):
@@ -80,7 +78,6 @@ class TfidfPredictor(TagPredictor):
 
 
 class DistilbertPredictor(TagPredictor):
-    name = "distilbert"
     description = "DistilBERT (distilbert-base-uncased) fine-tuné, multi-label"
 
     def __init__(self, model_dir: Path, batch_size: int = 64):
@@ -107,6 +104,10 @@ def load_predictors(models_dir: Path | str = "models") -> dict[str, TagPredictor
     models_dir = Path(models_dir)
     candidates = {
         "tfidf": (models_dir / "tfidf_logreg.joblib", TfidfPredictor),
+        # Même modèle entraîné sur une partie des questions (train.py)
+        "tfidf_75": (models_dir / "tfidf_75.joblib", TfidfPredictor),
+        "tfidf_50": (models_dir / "tfidf_50.joblib", TfidfPredictor),
+        "tfidf_25": (models_dir / "tfidf_25.joblib", TfidfPredictor),
         "distilbert": (models_dir / "distilbert_tags", DistilbertPredictor),
     }
     predictors = {}

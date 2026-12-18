@@ -14,13 +14,13 @@ from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app.predictor import Prediction, load_predictors
 
 MODELS_DIR = os.environ.get("MODELS_DIR", "models")
-RESULTS_DIR = os.environ.get("RESULTS_DIR", "results")   # métriques de test écrites par les notebooks
+RESULTS_DIR = os.environ.get("RESULTS_DIR", "results")   # métriques de test (train.py, notebooks)
 METRIC_KEYS = ["precision@1", "micro_f1", "macro_f1", "samples_f1", "micro_precision", "micro_recall"]
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "tfidf")   # modèle retenu (cf. README)
 MAX_BATCH_ROWS = int(os.environ.get("MAX_BATCH_ROWS", "5000"))
@@ -36,13 +36,19 @@ async def lifespan(app: FastAPI):
     yield
 
 
-def _load_metrics(name: str) -> dict[str, float] | None:
-    """Métriques du modèle sur le jeu de test (results/<nom>_metrics.json), None si absentes."""
+def _load_metrics(name: str) -> dict | None:
+    """Contenu de results/<nom>_metrics.json (métriques de test, tailles des jeux), None si absent."""
     path = Path(RESULTS_DIR) / f"{name}_metrics.json"
     if not path.exists():
         return None
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    return {k: float(raw[k]) for k in METRIC_KEYS if k in raw}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _info(name: str, p, raw: dict | None) -> ModelInfo:
+    raw = raw or {}
+    return ModelInfo(name=name, description=p.description, threshold=p.threshold, tags=p.tags,
+                     default=name == DEFAULT_MODEL, n_train=raw.get("n_train"), n_test=raw.get("n_test"),
+                     metrics={k: float(raw[k]) for k in METRIC_KEYS if k in raw} or None)
 
 
 app = FastAPI(
@@ -54,7 +60,10 @@ app = FastAPI(
 
 
 class ModelName(str, Enum):
-    tfidf = "tfidf"
+    tfidf = "tfidf"          # toutes les questions d'entraînement
+    tfidf_75 = "tfidf_75"    # 75 % des questions, etc.
+    tfidf_50 = "tfidf_50"
+    tfidf_25 = "tfidf_25"
     distilbert = "distilbert"
 
 
@@ -102,7 +111,9 @@ class ModelInfo(BaseModel):
     threshold: float
     tags: list[str]
     default: bool
-    metrics: dict[str, float] | None = Field(None, description="Métriques sur le jeu de test (922 questions)")
+    metrics: dict[str, float] | None = Field(None, description="Métriques sur le jeu de test")
+    n_train: int | None = Field(None, description="Nombre de questions d'entraînement")
+    n_test: int | None = Field(None, description="Nombre de questions du jeu de test")
 
 
 def _predictor(request: Request, model: ModelName):
@@ -117,6 +128,12 @@ def _out(p: Prediction) -> PredictionOut:
     return PredictionOut(title=p.title, tags=p.tags, top=[TagScoreOut(tag=t.tag, score=t.score) for t in p.top])
 
 
+@app.get("/", include_in_schema=False)
+def root():
+    """Ouvrir l'adresse de l'API dans un navigateur mène à la documentation."""
+    return RedirectResponse("/docs")
+
+
 @app.get("/health")
 def health(request: Request):
     return {"status": "ok", "models": list(request.app.state.predictors)}
@@ -124,8 +141,7 @@ def health(request: Request):
 
 @app.get("/models", response_model=list[ModelInfo])
 def models(request: Request):
-    return [ModelInfo(name=name, description=p.description, threshold=p.threshold, tags=p.tags,
-                      default=name == DEFAULT_MODEL, metrics=request.app.state.metrics.get(name))
+    return [_info(name, p, request.app.state.metrics.get(name))
             for name, p in request.app.state.predictors.items()]
 
 

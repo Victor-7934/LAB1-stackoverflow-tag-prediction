@@ -13,10 +13,8 @@ from app.client import ApiClient, ApiError
 
 BLUE, BLUE_LIGHT = "#2a78d6", "#9ec5f4"   # palette des notebooks (text_utils) : tag retenu / non retenu
 MUTED = "#8c8c8c"                         # texte et seuil : lisible sur thème clair comme sombre
-LABELS = {"tfidf": "TF-IDF + régression logistique", "distilbert": "DistilBERT fine-tuné"}
-SHORT = {"tfidf": "TF-IDF", "distilbert": "DistilBERT"}
-RADIO_CAPTIONS = {"tfidf": "régression logistique", "distilbert": "transformer fine-tuné",
-                  "compare": "côte à côte"}
+LABELS = {"tfidf": "TF-IDF complet", "tfidf_75": "TF-IDF 75 %", "tfidf_50": "TF-IDF 50 %",
+          "tfidf_25": "TF-IDF 25 %", "distilbert": "DistilBERT"}
 METRICS = [   # (clé renvoyée par l'API, libellé, explication)
     ("precision@1", "Précision@1", "Part des questions dont le tag le plus probable est un vrai tag."),
     ("micro_f1", "Micro-F1", "F1 calculé sur toutes les paires (question, tag) : pèse surtout les tags fréquents."),
@@ -71,37 +69,56 @@ def pct(v: float) -> str:
     return f"{100 * v:.1f} %".replace(".", ",")
 
 
+def thousands(n: int) -> str:
+    return f"{n:,}".replace(",", " ")
+
+
+def label_of(name: str) -> str:
+    return LABELS.get(name, name)
+
+
+def model_caption(m: dict) -> str:
+    trained = f"entraîné sur {thousands(m['n_train'])} questions · " if m.get("n_train") else ""
+    return f"{trained}seuil par défaut {m['threshold']:.2f}"
+
+
 def show_metrics(selected: list[str], by_name: dict):
     """Carte « Performances » de la barre latérale : métriques de test du ou des modèles choisis."""
     with st.container(border=True):
         st.markdown("**:material/monitoring: Performances**")
-        st.caption("Jeu de test : 922 questions jamais vues à l'entraînement, le même pour les deux modèles.")
+        sizes = {by_name[m].get("n_test") for m in selected} - {None}
+        n_test = f"{thousands(sizes.pop())} questions" if len(sizes) == 1 else "questions"
+        st.caption(f"Jeu de test : {n_test} jamais vues à l'entraînement.")
+        if sizes:
+            st.caption("⚠️ Ces modèles n'ont pas été notés sur le même jeu de test : comparaison indicative.")
         metrics = {m: by_name[m].get("metrics") for m in selected}
         if not all(metrics.values()):
             st.caption("Métriques indisponibles sur ce serveur.")
             return
         if len(selected) == 1:
             m = selected[0]
-            others = [o for o in by_name if o != m and by_name[o].get("metrics")]
-            ref = by_name[others[0]]["metrics"] if others else None
+            # Écart avec le modèle par défaut, s'ils ont été notés sur les mêmes questions
+            base = by_name[default]
+            comparable = m != default and base.get("metrics") and base.get("n_test") == by_name[m].get("n_test")
+            ref = base["metrics"] if comparable else None
             cols = st.columns(2)
             for i, (key, label, help_) in enumerate(METRICS):
                 delta = None
                 if ref:
                     d = 100 * (metrics[m][key] - ref[key])
                     delta = f"{d:+.1f} pt".replace(".", ",")
-                    help_ += f" Écart avec {SHORT.get(others[0], others[0])} en points."
+                    help_ += f" Écart avec {label_of(default)} en points."
                 cols[i % 2].metric(label, pct(metrics[m][key]), delta, help=help_)
         else:
-            table = pd.DataFrame({SHORT.get(m, m): [metrics[m][k] for k, _, _ in METRICS] for m in selected},
+            table = pd.DataFrame({label_of(m): [metrics[m][k] for k, _, _ in METRICS] for m in selected},
                                  index=[label for _, label, _ in METRICS])
             st.dataframe(table.style.format(pct).highlight_max(axis=1, props="font-weight: 700"),
                          width="stretch")
-            st.caption("En gras : le meilleur des deux modèles.")
+            st.caption("En gras : le meilleur modèle pour chaque métrique.")
 
 
 def show_prediction(pred: dict, model: dict):
-    st.markdown(f"#### {LABELS.get(model['name'], model['name'])}")
+    st.markdown(f"#### {label_of(model['name'])}")
     threshold = pred.get("threshold", model["threshold"])   # seuil réellement utilisé par l'API
     if abs(threshold - model["threshold"]) > 1e-9:
         st.caption(f"Seuil modifié : {threshold:.2f} (par défaut {model['threshold']:.2f})")
@@ -131,24 +148,31 @@ with st.sidebar:
     choices = list(by_name) + (["compare"] if len(by_name) > 1 else [])
     if len(choices) > 1:
         choice = st.radio("Modèle", choices, index=choices.index(default),
-                          format_func=lambda n: "Comparer les deux" if n == "compare" else SHORT.get(n, n),
-                          captions=[RADIO_CAPTIONS.get(n, "") + (f" · seuil par défaut {by_name[n]['threshold']:.2f}"
-                                                                 if n in by_name else "") for n in choices])
-    else:   # ex. API déployée sur Render : TF-IDF seul, DistilBERT ne tient pas dans le plan gratuit
+                          format_func=lambda n: "Comparer" if n == "compare" else label_of(n),
+                          captions=[model_caption(by_name[n]) if n in by_name else "plusieurs modèles côte à côte"
+                                    for n in choices])
+    else:
         choice = choices[0]
-        st.markdown(f"**Modèle :** {LABELS.get(choice, choice)} · seuil par défaut {by_name[choice]['threshold']:.2f}")
+        st.markdown(f"**Modèle :** {label_of(choice)} · {model_caption(by_name[choice])}")
         st.caption("C'est le seul modèle chargé par ce serveur d'API.")
     top_k = st.slider("Tags affichés", 1, 10, 5, help="Nombre de tags les plus probables montrés dans le graphique.")
-    selected = list(by_name) if choice == "compare" else [choice]
+    selected = [choice]
+    if choice == "compare":
+        smallest = min(by_name, key=lambda n: by_name[n].get("n_train") or float("inf"))
+        pair = [default, smallest if smallest != default else next(n for n in by_name if n != default)]
+        selected = st.multiselect("Modèles à comparer", list(by_name), default=pair, format_func=label_of)
+        if not selected:
+            st.info("Choisis au moins un modèle.")
+            st.stop()
 
-    # Seuil de décision (cut-off) : part de celui de chaque modèle (choisi sur la validation), réglable de 0 à 1
+    # Seuil de décision (cut-off) : part de celui de chaque modèle, réglable de 0 à 1
     thresholds = {}   # seulement les seuils modifiés ; sinon l'API applique celui du modèle
     for m in selected:
         base = round(by_name[m]["threshold"], 2)
-        value = st.slider(f"Seuil (cut-off) · {SHORT.get(m, m)}" if len(selected) > 1 else "Seuil (cut-off)",
+        value = st.slider(f"Seuil (cut-off) · {label_of(m)}" if len(selected) > 1 else "Seuil (cut-off)",
                           0.0, 1.0, base, 0.01, key=f"seuil_{m}",
                           help=f"Un tag est retenu si sa probabilité est ≥ au seuil. Par défaut : {base:.2f}, "
-                               "la valeur qui maximise le micro-F1 sur la validation.")
+                               "la valeur qui donne le meilleur micro-F1, choisie sans toucher au jeu de test.")
         if value != base:
             thresholds[m] = value
     st.caption("Plus bas : plus de tags, mais plus d'erreurs. Plus haut : moins de tags, mais plus d'oublis.")
@@ -178,16 +202,17 @@ with tab_one:
             st.error(str(e))
         else:
             st.markdown(f"> {question}")
-            for col, m in zip(st.columns(len(selected)), selected):
-                with col:
-                    show_prediction(preds[m], by_name[m])
+            for i in range(0, len(selected), 2):   # deux modèles par ligne : les graphiques restent lisibles
+                for col, m in zip(st.columns(min(2, len(selected))), selected[i:i + 2]):
+                    with col:
+                        show_prediction(preds[m], by_name[m])
 
 with tab_file:
     st.markdown("Un **CSV** avec une colonne `title` (les autres colonnes sont conservées), "
                 "ou un **.txt** avec un titre par ligne. 5 000 questions maximum.")
     upload = st.file_uploader("Fichier", type=["csv", "txt"])
     batch_model = st.selectbox("Modèle", list(by_name), index=list(by_name).index(default),
-                               format_func=lambda n: LABELS.get(n, n), key="batch_model")
+                               format_func=label_of, key="batch_model")
     if upload is not None and st.button("Prédire les tags du fichier", type="primary"):
         try:
             with st.spinner("Prédiction en cours…"):
@@ -198,7 +223,7 @@ with tab_file:
         else:
             df = pd.read_csv(io.BytesIO(result), dtype=str, keep_default_na=False)
             used = thresholds.get(batch_model, by_name[batch_model]["threshold"])
-            st.success(f"{len(df)} questions traitées avec {LABELS.get(batch_model, batch_model)} "
+            st.success(f"{len(df)} questions traitées avec {label_of(batch_model)} "
                        f"(seuil {used:.2f}).")
             st.dataframe(df, hide_index=True, width="stretch")
             st.download_button("Télécharger le CSV", result, file_name="predictions.csv", mime="text/csv")

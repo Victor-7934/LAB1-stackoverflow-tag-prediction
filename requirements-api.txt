@@ -1,4 +1,4 @@
-# API avec le modèle TF-IDF seul (déploiement Render) : pas de torch, qui ne tient pas dans 512 Mo de RAM
+# API avec les modèles TF-IDF seuls (déploiement Render) : pas de torch, qui ne tient pas dans 512 Mo de RAM
 pandas>=2.2
 numpy>=1.26
 scikit-learn==1.8.*  # même version que celle qui a sauvegardé models/tfidf_logreg.joblib

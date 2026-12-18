@@ -1,0 +1,13 @@
+{
+ "model": "TF-IDF + LogReg (25% des questions)",
+ "precision@1": 0.5611038107752957,
+ "micro_f1": 0.45051500223914015,
+ "macro_f1": 0.416978491569462,
+ "samples_f1": 0.3962400578452639,
+ "micro_precision": 0.44592198581560283,
+ "micro_recall": 0.45520361990950226,
+ "threshold": 0.4600000000000001,
+ "n_train": 922,
+ "n_test": 922,
+ "new_files": {}
+}

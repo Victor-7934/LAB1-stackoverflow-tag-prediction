@@ -4,13 +4,15 @@ import io
 import json
 
 import numpy as np
-import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from sklearn.preprocessing import MultiLabelBinarizer
 
 from app.api import app
 from text_utils import multilabel_report
+from train import load_dataset
+
+MODELS = ["tfidf", "tfidf_75", "tfidf_50", "tfidf_25", "distilbert"]
 
 
 @pytest.fixture(scope="module")
@@ -24,16 +26,15 @@ def models(client):
     return client.get("/health").json()["models"]
 
 
-@pytest.fixture(scope="module")
-def test_set():
-    posts = pd.read_csv("data/posts.csv", keep_default_na=False)
-    return posts[posts.split == "test"].reset_index(drop=True)
-
-
 def test_health_lists_loaded_models(client):
     r = client.get("/health")
     assert r.status_code == 200
-    assert "tfidf" in r.json()["models"]
+    assert {"tfidf", "tfidf_75", "tfidf_50", "tfidf_25"} <= set(r.json()["models"])
+
+
+def test_root_redirects_to_docs(client):
+    r = client.get("/")
+    assert r.status_code == 200 and r.url.path == "/docs"
 
 
 def test_models_describe_tags_and_default(client):
@@ -42,6 +43,11 @@ def test_models_describe_tags_and_default(client):
     assert all(len(m["tags"]) == 50 and 0 < m["threshold"] < 1 for m in infos)
     # Métriques de test des notebooks (results/<nom>_metrics.json), exposées pour l'interface
     assert all(0 < m["metrics"]["precision@1"] < 1 and "macro_f1" in m["metrics"] for m in infos)
+
+
+def test_smaller_models_saw_fewer_questions(client):
+    n = {m["name"]: m["n_train"] for m in client.get("/models").json()}
+    assert n["tfidf_25"] < n["tfidf_50"] < n["tfidf_75"] < n["tfidf"]
 
 
 def test_predict_threshold_can_be_changed(client):
@@ -128,20 +134,24 @@ def test_batch_rejects_bad_files(client, name, content, status):
     assert client.post("/predict/batch", files={"file": (name, content)}).status_code == status
 
 
-@pytest.mark.parametrize("model", ["tfidf", "distilbert"])
-def test_api_reproduces_test_set_metrics(client, models, test_set, model):
-    """Sur le jeu de test, l'API doit redonner les métriques calculées dans les notebooks."""
+@pytest.mark.parametrize("model", MODELS)
+def test_api_reproduces_test_set_metrics(client, models, model):
+    """Sur le jeu de test, l'API doit redonner les métriques calculées à l'entraînement."""
     if model not in models:
         pytest.skip(f"modèle {model} absent")
-    buf = io.StringIO()
-    test_set[["title"]].to_csv(buf, index=False)
-    r = client.post("/predict/batch", files={"file": ("test.csv", buf.getvalue())},
-                    data={"model": model, "top_k": "1"})
-    preds = r.json()["predictions"]
+    with open(f"results/{model}_metrics.json", encoding="utf-8") as f:
+        expected = json.load(f)
+    # Le jeu de test s'agrandit avec les nouvelles données : on reprend celui qui a servi à noter ce modèle
+    data = load_dataset(expected.get("new_files", {}))
+    test_set = data[data.test].reset_index(drop=True)
+    preds = []
+    for i in range(0, len(test_set), 5000):   # limite de l'API par fichier
+        content = test_set[["title"]][i:i + 5000].to_csv(index=False)
+        r = client.post("/predict/batch", files={"file": ("test.csv", content)}, data={"model": model, "top_k": "1"})
+        preds += r.json()["predictions"]
 
     tags = next(m for m in client.get("/models").json() if m["name"] == model)["tags"]
-    y = MultiLabelBinarizer(classes=tags).fit_transform(
-        test_set.target_tags.apply(lambda s: [t for t in s.split("|") if t]))
+    y = MultiLabelBinarizer(classes=tags).fit_transform(test_set.target)
     # Scores reconstruits : 1 pour les tags prédits, top-1 en tête -> mêmes décisions et même P@1
     scores = np.zeros_like(y, dtype=float)
     for i, p in enumerate(preds):
@@ -150,6 +160,5 @@ def test_api_reproduces_test_set_metrics(client, models, test_set, model):
         scores[i, tags.index(p["top"][0]["tag"])] = 1.0
     rep = multilabel_report(y, scores, 0.5)
 
-    expected = json.load(open(f"results/{'tfidf' if model == 'tfidf' else 'distilbert'}_metrics.json"))
     for k in ("precision@1", "micro_f1", "macro_f1"):
         assert rep[k] == pytest.approx(expected[k], abs=1e-6), k

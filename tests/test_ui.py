@@ -60,7 +60,7 @@ def ui(api_url, monkeypatch):
 
 def test_page_loads_with_models(ui):
     assert ui.title[0].value.startswith("🏷️")
-    assert "Comparer les deux" in ui.sidebar.radio[0].options
+    assert "Comparer" in ui.sidebar.radio[0].options
 
 
 def test_sidebar_shows_test_metrics(ui):
@@ -77,18 +77,21 @@ def test_predict_one_question(ui):
     assert any("`c`" in m.value for m in ui.markdown)
 
 
-def test_compare_both_models(ui):
-    ui.sidebar.radio[0].set_value("compare")
+def test_compare_models(ui):
+    ui.sidebar.radio[0].set_value("compare").run()
+    assert ui.sidebar.multiselect[0].value == ["tfidf", "tfidf_25"]   # le plus et le moins entraîné
+    ui.sidebar.multiselect[0].set_value(["tfidf", "tfidf_50", "tfidf_25"])
     ui.selectbox[0].set_value("Rails migration fails with undefined method")
     ui.button[0].click().run()
     assert not ui.exception
     headers = [m.value for m in ui.markdown if m.value.startswith("####")]
-    assert len(headers) == 2
+    assert headers == ["#### TF-IDF complet", "#### TF-IDF 50 %", "#### TF-IDF 25 %"]
 
 
-def test_custom_threshold_is_sent_to_api(ui):
+def test_custom_threshold_is_sent_to_api(ui, api_url):
+    default = next(m for m in httpx.get(api_url + "/models").json() if m["name"] == "tfidf")["threshold"]
     cutoff = ui.sidebar.slider(key="seuil_tfidf")   # toujours visible, de 0 à 1
-    assert (cutoff.min, cutoff.max, cutoff.value) == (0.0, 1.0, 0.65)
+    assert (cutoff.min, cutoff.max, cutoff.value) == (0.0, 1.0, round(default, 2))
     cutoff.set_value(0.05).run()
     ui.selectbox[0].set_value("How do I parse JSON in Python?")
     ui.button[0].click().run()

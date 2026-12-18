@@ -7,5 +7,7 @@
  "micro_precision": 0.518783542039356,
  "micro_recall": 0.5248868778280543,
  "threshold": 0.44000000000000006,
- "best_epoch": 9
+ "best_epoch": 9,
+ "n_train": 3226,
+ "n_test": 922
 }

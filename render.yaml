@@ -1,7 +1,7 @@
 # Blueprint Render : l'API et l'interface, deux services web gratuits.
 # Render > New > Blueprint > choisir ce dépôt et la branche : les deux services sont créés d'après ce fichier.
 services:
-  # API FastAPI, modèle TF-IDF seul (DistilBERT + torch dépassent les 512 Mo de RAM du plan gratuit)
+  # API FastAPI, modèles TF-IDF seuls (DistilBERT + torch dépassent les 512 Mo de RAM du plan gratuit)
   - type: web
     name: stackoverflow-tags-api
     runtime: python
