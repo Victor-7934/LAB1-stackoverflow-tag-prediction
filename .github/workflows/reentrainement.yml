@@ -1,0 +1,73 @@
+# Chaque lundi : récupère les nouvelles questions Stack Overflow, puis réentraîne les modèles TF-IDF
+# avec elles et avec les fichiers déposés dans data/nouvelles/.
+# Si le nouveau modèle est meilleur et que les tests passent : pull request sur main, fusionnée aussitôt.
+# Render redéploie alors l'API. Sinon, rien ne change sur main.
+name: Réentraînement hebdomadaire
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"     # lundi 5 h 17 UTC (6 h 17 ou 7 h 17 à Paris)
+  workflow_dispatch:         # bouton « Run workflow » dans l'onglet Actions
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: reentrainement
+
+jobs:
+  reentrainer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+
+      - name: Installer les dépendances
+        run: pip install -r requirements-api.txt -r requirements-ui.txt pytest
+
+      - name: Récupérer les nouvelles questions Stack Overflow
+        continue-on-error: true      # API indisponible : on réentraîne quand même avec les fichiers déposés
+        env:
+          STACK_API_KEY: ${{ secrets.STACK_API_KEY }}      # facultatif
+        run: python collecte.py
+
+      - name: Réentraîner et comparer au modèle en service
+        id: train
+        run: |
+          python train.py --report "$RUNNER_TEMP/rapport.md"
+          cat "$RUNNER_TEMP/rapport.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tester l'API et l'interface avec les nouveaux modèles
+        if: steps.train.outputs.improved == 'true'
+        run: python -m pytest -q
+
+      - name: Ouvrir la pull request et la fusionner
+        if: steps.train.outputs.improved == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branche="reentrainement/$(date +%F)-${{ github.run_id }}-${{ github.run_attempt }}"
+          titre="Réentraînement du $(date +%d/%m/%Y) : modèle amélioré"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branche"
+          git add models results data/nouvelles
+          git commit -m "$titre"
+          git push origin "$branche"
+          gh pr create --base main --head "$branche" --title "$titre" --body-file "$RUNNER_TEMP/rapport.md"
+          # GitHub met parfois quelques secondes à savoir si la pull request est fusionnable
+          for essai in 1 2 3 4 5; do
+            gh pr merge "$branche" --squash --delete-branch && exit 0
+            sleep 10
+          done
+          echo "::error::La pull request est ouverte, mais n'a pas pu être fusionnée"
+          exit 1

@@ -1,0 +1,32 @@
+# Blueprint Render : l'API et l'interface, deux services web gratuits.
+# Render > New > Blueprint > choisir ce dépôt et la branche : les deux services sont créés d'après ce fichier.
+services:
+  # API FastAPI, modèles TF-IDF seuls (DistilBERT + torch dépassent les 512 Mo de RAM du plan gratuit)
+  - type: web
+    name: stackoverflow-tags-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-api.txt
+    startCommand: uvicorn app.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.2          # version des tests en local
+      - key: DEFAULT_MODEL
+        value: tfidf
+
+  # Interface Streamlit, qui appelle l'API ci-dessus par son adresse publique
+  - type: web
+    name: stackoverflow-tags-ui
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-ui.txt
+    startCommand: streamlit run streamlit_app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.2
+      # Adresse publique de l'API. Render a ajouté le suffixe « -cu9y » (nom déjà pris) :
+      # si l'API est recréée sous un autre nom, corriger aussi API_URL dans Environment du service UI
+      - key: API_URL
+        value: https://stackoverflow-tags-api-cu9y.onrender.com

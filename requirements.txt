@@ -1,7 +1,6 @@
-pandas>=2.2
-numpy>=1.26
-scikit-learn>=1.4
+﻿# Tout le projet en local : API (avec DistilBERT), interface et notebooks
+-r requirements-api.txt
+-r requirements-ui.txt
 matplotlib>=3.8
-joblib>=1.3
 torch>=2.2
 transformers>=4.40
