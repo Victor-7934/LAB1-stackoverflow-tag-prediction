@@ -4,6 +4,7 @@ services:
   # API FastAPI, modèles TF-IDF seuls (DistilBERT + torch dépassent les 512 Mo de RAM du plan gratuit)
   - type: web
     name: stackoverflow-tags-api
+    branch: main               # chaque réentraînement fusionné sur main redéploie l'API
     runtime: python
     plan: free
     buildCommand: pip install -r requirements-api.txt
@@ -18,6 +19,7 @@ services:
   # Interface Streamlit, qui appelle l'API ci-dessus par son adresse publique
   - type: web
     name: stackoverflow-tags-ui
+    branch: main
     runtime: python
     plan: free
     buildCommand: pip install -r requirements-ui.txt
